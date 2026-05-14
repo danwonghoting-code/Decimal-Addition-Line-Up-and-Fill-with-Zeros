@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>小數連加練習 (對齊與補零) - iPad 優化版</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Space+Mono:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f0fdf4; /* 淺綠色背景 */
+            overscroll-behavior: none; /* 防止在 iPad 上過度滾動 */
+        }
+        
+        /* 讓數字使用等寬字體，直式排列才會整齊 */
+        .font-mono {
+            font-family: 'Space Mono', monospace;
+        }
+
+        /* 隱藏數字輸入框的上下箭頭 */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 md:p-8">
+    <div id="root" class="w-full max-w-6xl transition-all duration-500"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const [nums, setNums] = useState([0, 0, 0]);
+            const [score, setScore] = useState(0); // 新增：計分狀態
+            
+            // 儲存直式中 3 個被加數的輸入狀態 (分為整數與小數部分)
+            const [gridVals, setGridVals] = useState([
+                { int: '', dec: '' },
+                { int: '', dec: '' },
+                { int: '', dec: '' }
+            ]);
+            
+            // 儲存直式中答案的輸入狀態
+            const [gridAns, setGridAns] = useState({ int: '', dec: '' });
+            
+            const [status, setStatus] = useState('idle'); // 'idle' | 'correct' | 'wrong'
+
+            // 生成題目的邏輯：三個隨機數字中，必定有一個是兩位小數，且保留隨機性
+            const initProblem = () => {
+                let types;
+                // 利用迴圈確保產生的三種題型符合我們「練習補零」的條件
+                do {
+                    types = [
+                        Math.floor(Math.random() * 3), // 0: 整數, 1: 一位小數, 2: 兩位小數
+                        Math.floor(Math.random() * 3),
+                        Math.floor(Math.random() * 3)
+                    ];
+                } while (
+                    !types.includes(2) || // 條件一：必定要有一個是兩位小數
+                    (types[0] === 2 && types[1] === 2 && types[2] === 2) // 條件二：不能三個都是兩位小數 (否則就不用練習補零了)
+                );
+
+                let newNums = types.map(type => {
+                    if (type === 0) {
+                        return Math.floor(Math.random() * 50) + 1;
+                    } else if (type === 1) {
+                        let d = Math.floor(Math.random() * 9) + 1;
+                        return Math.floor(Math.random() * 50) + d / 10;
+                    } else {
+                        let d = Math.floor(Math.random() * 99) + 1;
+                        if (d % 10 === 0) d += 1; // 避免末位為0變成一位小數
+                        return Math.floor(Math.random() * 50) + d / 100;
+                    }
+                });
+                
+                // 隨機打亂這三個數的順序
+                newNums.sort(() => Math.random() - 0.5);
+                
+                setNums(newNums);
+                
+                // 重置所有輸入框
+                setGridVals([
+                    { int: '', dec: '' },
+                    { int: '', dec: '' },
+                    { int: '', dec: '' }
+                ]);
+                setGridAns({ int: '', dec: '' });
+                setStatus('idle');
+            };
+
+            useEffect(() => {
+                initProblem();
+            }, []);
+
+            const exactSum = nums.reduce((acc, curr) => acc + curr, 0);
+            const exactSumRounded = Math.round(exactSum * 100) / 100;
+
+            const triggerConfetti = () => {
+                const duration = 3 * 1000;
+                const end = Date.now() + duration;
+
+                (function frame() {
+                    confetti({
+                        particleCount: 5,
+                        angle: 60,
+                        spread: 55,
+                        origin: { x: 0 },
+                        colors: ['#4f46e5', '#10b981', '#fbbf24']
+                    });
+                    confetti({
+                        particleCount: 5,
+                        angle: 120,
+                        spread: 55,
+                        origin: { x: 1 },
+                        colors: ['#4f46e5', '#10b981', '#fbbf24']
+                    });
+
+                    if (Date.now() < end) {
+                        requestAnimationFrame(frame);
+                    }
+                }());
+            };
+
+            const handleGridChange = (idx, field, value) => {
+                // 只允許輸入數字
+                if (!/^\d*$/.test(value)) return;
+                const newGrid = [...gridVals];
+                newGrid[idx][field] = value;
+                setGridVals(newGrid);
+                setStatus('idle');
+            };
+
+            const handleAnsChange = (field, value) => {
+                if (!/^\d*$/.test(value)) return;
+                setGridAns({ ...gridAns, [field]: value });
+                setStatus('idle');
+            };
+
+            const checkAnswer = () => {
+                let isCorrect = true;
+                
+                // 檢查三個題目數字是否正確輸入至直式中 (依序檢查)
+                nums.forEach((num, idx) => {
+                    const str = num.toFixed(2); // 將題目固定轉為 .XX 的格式以便比對 (例如 32.3 -> "32.30", 8 -> "8.00")
+                    const [intP, decP] = str.split('.');
+                    
+                    // 比對整數部分 (使用 parseInt 避免學生輸入 "08" 被判錯)
+                    const userInt = parseInt(gridVals[idx].int || '0').toString();
+                    const expectedInt = parseInt(intP).toString();
+                    
+                    // 比對小數部分 (必須完全符合字串，以確保有補滿 0)
+                    const userDec = gridVals[idx].dec.trim();
+                    
+                    if (userInt !== expectedInt || userDec !== decP) {
+                        isCorrect = false;
+                    }
+                });
+
+                // 檢查最後答案
+                const expectedAnsStr = exactSumRounded.toFixed(2);
+                const [ansIntP, ansDecP] = expectedAnsStr.split('.');
+                const userAnsInt = parseInt(gridAns.int || '0').toString();
+                const userAnsDec = gridAns.dec.trim();
+
+                if (userAnsInt !== parseInt(ansIntP).toString() || userAnsDec !== ansDecP) {
+                    isCorrect = false;
+                }
+
+                if (isCorrect) {
+                    setStatus('correct');
+                    setScore(prev => prev + 10); // 新增：答對時加 10 分
+                    triggerConfetti();
+                } else {
+                    setStatus('wrong');
+                }
+            };
+
+            // 根據分數決定稱號
+            const getRankText = (s) => {
+                if (s === 0) return "";
+                if (s < 100) return "數學新手";
+                if (s < 150) return "數學高手";
+                if (s < 300) return "數學大師";
+                return "數學之神"; // 300分以上的最高稱號
+            };
+
+            const inputBaseClass = "w-full min-w-0 bg-emerald-50 border-2 rounded-xl focus:outline-none focus:bg-white font-mono text-3xl md:text-5xl text-gray-800 transition-colors py-1 px-2";
+
+            return (
+                <div className="bg-white p-6 md:p-10 rounded-[2rem] shadow-2xl border-4 border-emerald-100 flex flex-col lg:flex-row gap-8 transition-all duration-500 relative">
+                    
+                    {/* 左側/主要互動區 */}
+                    <div className="flex flex-col justify-center w-full lg:w-[50%]">
+                        {/* 標題、計分板與提示 */}
+                        <div className="flex flex-col items-center mb-4 md:mb-6 gap-3">
+                            <h1 className="text-3xl md:text-5xl font-bold text-center text-emerald-700">
+                                ✨ 小數連加挑戰 ✨
+                            </h1>
+                            {/* 新增：計分板與稱號徽章 */}
+                            <div className="bg-amber-100 text-amber-800 px-5 py-2 rounded-full font-bold text-xl shadow-sm border-2 border-amber-300 flex items-center gap-2 transform transition-transform duration-300 hover:scale-105">
+                                <span>🏆 積分：{score} 分</span>
+                                {getRankText(score) && (
+                                    <span className="ml-2 text-sm md:text-base bg-amber-500 text-white px-3 py-1 rounded-full shadow-inner">
+                                        {getRankText(score)}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        
+                        <p className="text-gray-600 text-center mb-8 font-medium text-lg md:text-xl">
+                            請將數字填入右方的直式中。<br/>
+                            記得<strong className="text-emerald-600">對齊小數點</strong>
+                        </p>
+
+                        {/* 橫式題目 (僅顯示) */}
+                        <div className="flex flex-nowrap items-center justify-center gap-1 sm:gap-2 md:gap-3 text-xl sm:text-2xl md:text-3xl lg:text-4xl font-mono mb-10 font-bold text-gray-800 whitespace-nowrap w-full">
+                            <span>{nums[0]}</span>
+                            <span className="text-emerald-400">+</span>
+                            <span>{nums[1]}</span>
+                            <span className="text-emerald-400">+</span>
+                            <span>{nums[2]}</span>
+                            <span className="text-emerald-400">=</span>
+                            <div className={`min-w-[3rem] md:min-w-[5rem] text-center border-b-4 border-emerald-400 text-gray-800 ${status === 'correct' ? 'text-green-600 border-green-500' : ''}`}>
+                                {status === 'correct' ? exactSumRounded.toFixed(2) : '?'}
+                            </div>
+                        </div>
+
+                        {/* 回饋訊息 */}
+                        <div className="h-10 mb-8 flex justify-center items-center">
+                            {status === 'wrong' && (
+                                <div className="text-red-500 font-bold text-lg md:text-xl animate-bounce text-center">
+                                    ❌ 填寫錯誤喔！請檢查「數字是否填對」及「小數是否有補零」。
+                                </div>
+                            )}
+                            {status === 'correct' && (
+                                <div className="text-green-600 font-bold text-2xl md:text-3xl animate-fade-in text-center">
+                                    ✅ 恭喜答對了！
+                                </div>
+                            )}
+                        </div>
+
+                        {/* 操作按鈕 */}
+                        <div className="flex flex-wrap justify-center gap-4 md:gap-6 mb-4">
+                            {status !== 'correct' ? (
+                                <button
+                                    onClick={checkAnswer}
+                                    className="px-8 py-4 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xl md:text-2xl font-bold rounded-2xl shadow-lg hover:shadow-xl transition-all"
+                                >
+                                    檢查答案
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={initProblem}
+                                    className="px-8 py-4 bg-indigo-500 hover:bg-indigo-600 active:scale-95 text-white text-xl md:text-2xl font-bold rounded-2xl shadow-lg hover:shadow-xl transition-all flex items-center gap-2 animate-bounce"
+                                >
+                                    <span>⭐ 下一題</span>
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* 右側/下方：直式作答區塊 */}
+                    <div className="mt-8 lg:mt-0 bg-slate-50 border-4 border-dashed border-emerald-200 rounded-3xl p-6 md:p-10 flex flex-col items-center justify-center animate-fade-in w-full lg:w-[50%]">
+                        
+                        {/* 互動式直式排版容器 - 讓整數與小數點後的輸入框寬度一致 */}
+                        <div className="inline-grid grid-cols-[2rem_5rem_1rem_5rem] md:grid-cols-[2rem_7rem_1.5rem_7rem] gap-y-3 items-center text-5xl md:text-6xl font-mono text-gray-700 w-full max-w-md">
+                            
+                            {/* 標題：設定跨越第2~4欄 (對齊數字與小數點，忽略最左邊加號欄位) */}
+                            <div className="col-start-2 col-span-3 flex justify-center mb-6 w-full">
+                                <h3 className="text-2xl md:text-3xl font-bold text-emerald-800 flex items-center gap-2">
+                                    <span>📝</span> 直式計算區
+                                </h3>
+                            </div>
+
+                            {/* 三個被加數的輸入區 */}
+                            {gridVals.map((val, idx) => {
+                                const isLast = idx === nums.length - 1;
+                                return (
+                                    <React.Fragment key={idx}>
+                                        <div className="text-right text-emerald-400 font-bold">{isLast ? '+' : ''}</div>
+                                        <div>
+                                            <input 
+                                                type="text" 
+                                                inputMode="numeric" 
+                                                maxLength={3}
+                                                value={val.int}
+                                                onChange={(e) => handleGridChange(idx, 'int', e.target.value)}
+                                                disabled={status === 'correct'}
+                                                className={`${inputBaseClass} text-right ${status === 'correct' ? 'bg-green-100 border-green-300 text-green-700' : status === 'wrong' ? 'border-red-300' : 'border-emerald-200 focus:border-emerald-500'}`}
+                                            />
+                                        </div>
+                                        <div className="text-center font-bold text-gray-700 pb-2">.</div>
+                                        <div>
+                                            <input 
+                                                type="text" 
+                                                inputMode="numeric" 
+                                                maxLength={2}
+                                                value={val.dec}
+                                                onChange={(e) => handleGridChange(idx, 'dec', e.target.value)}
+                                                disabled={status === 'correct'}
+                                                className={`${inputBaseClass} text-left tracking-[0.25em] ${status === 'correct' ? 'bg-green-100 border-green-300 text-green-700' : status === 'wrong' ? 'border-red-300' : 'border-blue-200 focus:border-blue-500 bg-blue-50'}`}
+                                            />
+                                        </div>
+                                    </React.Fragment>
+                                );
+                            })}
+
+                            {/* 分隔線 */}
+                            <div className="col-span-4 border-t-8 border-gray-400 my-4 rounded-full"></div>
+
+                            {/* 最終答案的輸入區 */}
+                            <div className="text-right"></div>
+                            <div>
+                                <input 
+                                    type="text" 
+                                    inputMode="numeric" 
+                                    maxLength={4}
+                                    value={gridAns.int}
+                                    onChange={(e) => handleAnsChange('int', e.target.value)}
+                                    disabled={status === 'correct'}
+                                    className={`${inputBaseClass} text-right ${status === 'correct' ? 'bg-green-200 border-green-400 text-green-800 font-bold' : status === 'wrong' ? 'border-red-400' : 'border-amber-300 focus:border-amber-500 bg-amber-50'}`}
+                                />
+                            </div>
+                            <div className="text-center font-bold text-gray-700 pb-2">.</div>
+                            <div>
+                                <input 
+                                    type="text" 
+                                    inputMode="numeric" 
+                                    maxLength={2}
+                                    value={gridAns.dec}
+                                    onChange={(e) => handleAnsChange('dec', e.target.value)}
+                                    disabled={status === 'correct'}
+                                    className={`${inputBaseClass} text-left tracking-[0.25em] ${status === 'correct' ? 'bg-green-200 border-green-400 text-green-800 font-bold' : status === 'wrong' ? 'border-red-400' : 'border-amber-300 focus:border-amber-500 bg-amber-50'}`}
+                                />
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
